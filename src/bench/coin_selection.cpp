@@ -32,11 +32,15 @@ namespace wallet {
 static void addCoin(const CAmount& nValue, std::vector<std::unique_ptr<CWalletTx>>& wtxs)
 {
     static int nextLockTime = 0;
-    CMutableTransaction tx;
-    tx.nLockTime = nextLockTime++; // so all transactions get different hashes
-    tx.vout.resize(1);
-    tx.vout[0].nValue = nValue;
-    wtxs.push_back(std::make_unique<CWalletTx>(MakeTransactionRef(std::move(tx)), TxStateInactive{}));
+    auto tx{MakeTransactionRef(CTransaction{
+        /*inputs=*/{},
+        /*outputs=*/{
+            CTxOut{nValue, CScript{}},
+        },
+        /*version=*/CTransaction::CURRENT_VERSION,
+        /*locktime=*/static_cast<uint32_t>(nextLockTime++), // so all transactions get different hashes
+    })};
+    wtxs.push_back(std::make_unique<CWalletTx>(std::move(tx), TxStateInactive{}));
 }
 
 // This benchmark is based on a large diverse UTXO pool. The UTXOs are
@@ -138,9 +142,10 @@ static void CoinSelection(benchmark::Bench& bench)
 
 static void add_coin(const CAmount& nValue, uint32_t nInput, std::vector<OutputGroup>& set)
 {
-    CMutableTransaction tx;
-    tx.vout.resize(nInput + 1);
-    tx.vout[nInput].nValue = nValue;
+    // Outputs before nInput are null and only make the outpoint's index nInput.
+    std::vector<CTxOut> outputs(nInput);
+    outputs.emplace_back(nValue, CScript{});
+    const CTransaction tx{/*inputs=*/{}, std::move(outputs)};
     COutput output(COutPoint(tx.GetHash(), nInput), tx.vout.at(nInput), /*depth=*/0, /*input_bytes=*/-1, /*solvable=*/true, /*safe=*/true, /*time=*/0, /*from_me=*/true, /*fees=*/0);
     set.emplace_back();
     set.back().Insert(std::make_shared<COutput>(output), /*ancestors=*/0, /*cluster_count=*/0);
